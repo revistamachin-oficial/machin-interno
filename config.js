@@ -1,15 +1,10 @@
-// ============================================================
-//  MACHIN INTERNO · Configuración
-//  Aquí van los datos de tu proyecto de Supabase.
-//  Están en Supabase > Project Settings > API Keys / Data API.
-//  La "publishable key" (o "anon key") es pública y segura:
-//  la seguridad real está en las reglas de la base de datos.
-//  NUNCA pongas aquí la "secret key" ni la "service_role key".
-// ============================================================
+// MACHIN INTERNO · Configuración
+// La publishable key es pública y segura: la seguridad real está en las
+// reglas de la base de datos. NUNCA pongas aquí la secret key ni la service_role.
 
 export const CONFIG = {
-  SUPABASE_URL: 'PEGA_AQUI_TU_PROJECT_URL',
-  SUPABASE_KEY: 'PEGA_AQUI_TU_PUBLISHABLE_KEY',
+  SUPABASE_URL: 'https://qtwdabvdgtpuqljvfsiy.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_JydtqSTU8Vr9hMTUMUIu-A__0fYJSv6',
 
   // Cámbialo a true cuando el inicio de sesión con Google esté configurado
   GOOGLE_LOGIN: false,
