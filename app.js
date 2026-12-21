@@ -133,7 +133,8 @@ function cerrarModal() { if (modal.open) modal.close(); }
 modal.addEventListener('click', (e) => { if (e.target === modal) cerrarModal(); });
 
 // ---------- Estado -----------------------------------------------------
-const E = { sesion: null, perfil: null, permisos: new Set(), carrito: new Map(), filtroMerch: 'todo' };
+const E = { sesion: null, perfil: null, permisos: new Set(), carrito: new Map(), filtroMerch: 'todo',
+  pasada: { on: false, fecha: '', hora: '12:00', descontar: true } };
 const puede = (p) => E.permisos.has(p);
 
 // ---------- Arranque ---------------------------------------------------
@@ -497,6 +498,16 @@ async function vistaVender(v) {
       <input type="text" id="canal" list="lista-canales" placeholder="Ej. Bazar navideño, Expo Vinyl, Instagram" value="${esc(canalActual)}">
       <datalist id="lista-canales">${canales.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
     </label>
+    ${puede('ver_ventas') ? `<div class="pasada">
+      <label class="interruptor"><input type="checkbox" id="pasada-on" ${E.pasada.on ? 'checked' : ''}><span>Registrar una venta pasada (otra fecha)</span></label>
+      <div id="pasada-campos" ${E.pasada.on ? '' : 'hidden'}>
+        <div class="fila-campos">
+          <label class="campo"><span>Fecha de la venta</span><input type="date" id="pasada-fecha" max="${hoyISO()}" value="${esc(E.pasada.fecha || hoyISO())}"></label>
+          <label class="campo"><span>Hora (aprox.)</span><input type="time" id="pasada-hora" value="${esc(E.pasada.hora || '12:00')}"></label>
+        </div>
+        <label class="interruptor"><input type="checkbox" id="pasada-descontar" ${E.pasada.descontar ? 'checked' : ''}><span>Restar las piezas del inventario</span></label>
+        <p class="ayuda" style="margin-top:4px">Déjalo prendido si capturaste tu inventario antes de esa venta: las piezas se restan. Apágalo solo si la venta es de antes de capturar tus existencias, para no restarlas dos veces.</p>
+      </div></div>` : ''}
     <p class="ayuda">Toca una pieza para agregarla. Cada toque suma una.</p>
     <div id="catalogo"></div>
     <div class="titulo-seccion"><h2>Mis ventas de hoy</h2></div>
@@ -506,16 +517,34 @@ async function vistaVender(v) {
   const canalInput = v.querySelector('#canal');
   canalInput.oninput = () => sessionStorage.setItem('machin_canal', canalInput.value);
 
+  // Venta pasada (solo dirección)
+  const pasadaActiva = () => puede('ver_ventas') && E.pasada.on;
+  const sinLimite = () => pasadaActiva() && !E.pasada.descontar;
+  const limite = (va) => (sinLimite() ? 9999 : va.disponibles);
+  const fechaPasada = () => {
+    if (!pasadaActiva()) return null;
+    const [a, m, d] = (E.pasada.fecha || hoyISO()).split('-').map(Number);
+    const [h, mi] = (E.pasada.hora || '12:00').split(':').map(Number);
+    return new Date(a, m - 1, d, h || 0, mi || 0);
+  };
+  if (puede('ver_ventas')) {
+    const on = v.querySelector('#pasada-on'), campos = v.querySelector('#pasada-campos');
+    on.onchange = () => { E.pasada.on = on.checked; campos.hidden = !on.checked; pintarCatalogo(); pintarBarra(); };
+    v.querySelector('#pasada-fecha').onchange = (e) => (E.pasada.fecha = e.target.value);
+    v.querySelector('#pasada-hora').onchange = (e) => (E.pasada.hora = e.target.value);
+    v.querySelector('#pasada-descontar').onchange = (e) => { E.pasada.descontar = e.target.checked; pintarCatalogo(); };
+  }
+
   const pintarCatalogo = () => {
     v.querySelector('#catalogo').innerHTML = productos.map((p) => {
       // Las piezas únicas ya vendidas (AFTERFLASH) no se muestran
-      const vars = p.variantes.filter((va) => va.activo && !(p.categoria === 'postcard' && va.disponibles <= 0));
+      const vars = p.variantes.filter((va) => va.activo && (sinLimite() || !(p.categoria === 'postcard' && va.disponibles <= 0)));
       if (!vars.length) return '';
       return `<section class="producto"><div class="producto-cabeza"><h3>${esc(p.nombre)}</h3></div>
         <div class="variantes-grid">${vars.map((va) => {
           const en = E.carrito.get(va.id) || 0;
           const quedan = va.disponibles - en;
-          return `<button class="variante-btn" data-var="${va.id}" ${quedan <= 0 ? 'disabled' : ''}>
+          return `<button class="variante-btn" data-var="${va.id}" ${limite(va) - en <= 0 ? 'disabled' : ''}>
             ${en ? `<span class="en-carrito">${en}</span>` : ''}
             <b>${puntoColor(va.color)}${esc(va.etiqueta)}</b>
             <span class="sub num">${dinero(va.precio_venta)}</span>
@@ -548,9 +577,11 @@ async function vistaVender(v) {
       const va = indice.get(id);
       return `<li><span class="crece"><b>${esc(va.prod)}</b><br><span class="sub">${esc(va.etiqueta)} · ${dinero(va.precio_venta)}</span></span>
         <span class="contador"><button type="button" data-menos="${id}" aria-label="Quitar uno">−</button><output>${n}</output>
-        <button type="button" data-mas="${id}" aria-label="Agregar uno" ${n >= va.disponibles ? 'disabled' : ''}>+</button></span></li>`;
+        <button type="button" data-mas="${id}" aria-label="Agregar uno" ${n >= limite(va) ? 'disabled' : ''}>+</button></span></li>`;
     }).join('');
+    const fp = fechaPasada();
     abrirModal('Cobrar', canalInput.value || 'Venta', `
+      ${fp ? `<div class="aviso-pasada"><b>Venta pasada:</b> ${esc(fechaLarga(fp))} · ${hora(fp)}${E.pasada.descontar ? '' : '<br>No se restarán piezas del inventario.'}</div>` : ''}
       <ul class="lista" id="items">${filas()}</ul>
       <div class="tarjeta negra" style="margin:14px 0"><div class="etiqueta-cifra">Total a cobrar</div><div class="cifra num" id="total">${dinero(totalCarrito())}</div></div>
       <fieldset class="campo"><legend>Método de pago</legend><div class="opciones">
@@ -578,21 +609,24 @@ async function vistaVender(v) {
         const items = [...E.carrito].map(([variante_id, cantidad]) => ({ variante_id, cantidad }));
         const canal = canalInput.value.trim();
         const metodo = m.querySelector('[name=metodo]:checked').value;
+        const fecha = fechaPasada();
+        if (fecha && fecha > new Date()) { ev.target.disabled = false; return aviso('La fecha de la venta no puede ser futura.', true); }
         const { data: ventaId, error } = await sb.rpc('registrar_venta', {
           p_canal: canal, p_metodo: metodo, p_items: items, p_nota: m.querySelector('#nota').value,
+          p_fecha: fecha ? fecha.toISOString() : null, p_descontar: fecha ? E.pasada.descontar : true,
         });
         if (error) { ev.target.disabled = false; return aviso(errorTexto(error), true); }
         if (canal) localStorage.setItem('machin_canales', JSON.stringify([canal, ...canales.filter((c) => c !== canal)].slice(0, 12)));
         // Datos para el recibo (se arman aquí mismo, sin otra consulta)
         const venta = {
-          id: ventaId, fecha: new Date().toISOString(), canal, metodo, total: totalCarrito(),
+          id: ventaId, fecha: (fecha || new Date()).toISOString(), canal, metodo, total: totalCarrito(),
           vendedor: { nombre: E.perfil?.nombre },
           venta_items: [...E.carrito].map(([vid, n]) => {
             const va = indice.get(vid);
             return { cantidad: n, precio_unitario: va.precio_venta, variante: { etiqueta: va.etiqueta, producto: { nombre: va.prod } } };
           }),
         };
-        E.carrito.clear(); aviso('Venta registrada ✓'); recargarVista();
+        E.carrito.clear(); aviso(fecha ? `Venta del ${fechaCorta(fecha)} registrada ✓ (la ves en Caja)` : 'Venta registrada ✓'); recargarVista();
         modalRecibo(venta, true);
       };
     });
